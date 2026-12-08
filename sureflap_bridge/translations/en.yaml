@@ -1,0 +1,52 @@
+configuration:
+  pets:
+    name: Pets
+    description: >-
+      Each cat's slot number on the flap (the order they were registered, 1 = first) and the
+      name to show in Home Assistant.
+  toggle_on_in:
+    name: Toggle on entry
+    description: >-
+      Flip a pet's inside/outside state on every detected passage. Recommended, because some
+      Connect flaps don't report exits reliably.
+  curfew_lock:
+    name: Curfew lock time
+    description: Onboard curfew start (HH:MM). The flap enforces this itself, even if Home Assistant is down.
+  curfew_unlock:
+    name: Curfew unlock time
+    description: Onboard curfew end (HH:MM).
+  enforce_curfew:
+    name: Enforce curfew
+    description: Re-program the onboard curfew automatically if the flap loses it (for example after a battery change).
+  keep_clock_synced:
+    name: Keep flap clock synced
+    description: Correct the flap's clock automatically. Needed for curfew and lock commands.
+  esp32_ip:
+    name: ESP32 IP address
+    description: Optional. Leave blank to auto-discover.
+  bridge_ip:
+    name: Bridge IP address
+    description: Optional. Your Home Assistant machine's LAN IP, if auto-detection picks the wrong one.
+  timezone:
+    name: Timezone
+    description: Optional override, for example Europe/London. Defaults to Home Assistant's timezone.
+  flash_esp32:
+    name: Flash ESP32 on start
+    description: >-
+      Flash the bundled firmware to an ESP32-C5 plugged into this Home Assistant machine over USB.
+      Turn this off again once the board is set up.
+  serial_port:
+    name: ESP32 serial port
+    description: USB serial device of the ESP32-C5, used only for flashing.
+  mqtt_host:
+    name: MQTT host
+    description: Optional. Leave blank to use the Mosquitto broker add-on.
+  mqtt_port:
+    name: MQTT port
+    description: Optional.
+  mqtt_username:
+    name: MQTT username
+    description: Optional.
+  mqtt_password:
+    name: MQTT password
+    description: Optional.

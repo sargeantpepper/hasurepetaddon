@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Home Assistant add-on entry point for the SureFlap ESP32-C5 bridge.
+
+Turns the add-on options (/data/options.json) and the Supervisor's MQTT
+service details into the bridge's config.json, optionally flashes the ESP32
+over USB, then runs the upstream bridge and restarts it if it exits.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+OPTIONS = "/data/options.json"
+CONFIG = "/data/config.json"
+BRIDGE = "/app/sureflap_bridge.py"
+FIRMWARE = "/app/firmware/sureflap_hub_merged.bin"
+FLASHED_MARKER = "/data/.flashed_firmware"
+WEB_PORT = 8000
+
+
+def log(msg: str) -> None:
+    print(f"[addon] {msg}", flush=True)
+
+
+def supervisor_mqtt() -> dict:
+    """MQTT broker details from the Supervisor (Mosquitto add-on)."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return {}
+    req = urllib.request.Request(
+        "http://supervisor/services/mqtt",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r).get("data", {}) or {}
+    except Exception as e:  # noqa: BLE001
+        log(f"Could not read MQTT service from Supervisor: {e}")
+        return {}
+
+
+def resolvable(host: str) -> bool:
+    try:
+        socket.getaddrinfo(host, None)
+        return True
+    except OSError:
+        return False
+
+
+def build_config(opts: dict) -> dict:
+    svc = supervisor_mqtt()
+    host = opts.get("mqtt_host") or svc.get("host") or "127.0.0.1"
+    # This add-on runs on the host network, where Supervisor's internal names
+    # (e.g. core-mosquitto) may not resolve. Mosquitto also listens on the
+    # host itself, so fall back to that.
+    if not resolvable(host):
+        log(f"MQTT host '{host}' does not resolve from the host network; using 127.0.0.1")
+        host = "127.0.0.1"
+
+    cfg = {
+        "esp32_ctrl_port": 17755,
+        "zep_listen_port": 17754,
+        "stat_listen_port": 17756,
+        "state_file": "/data/state.json",
+        "log_file": "",
+        "pcap_file": "",
+        "mqtt": {
+            "enabled": True,
+            "host": host,
+            "port": int(opts.get("mqtt_port") or svc.get("port") or 1883),
+            "username": opts.get("mqtt_username") or svc.get("username", ""),
+            "password": opts.get("mqtt_password") or svc.get("password", ""),
+            "topic_prefix": "sureflap",
+            "discovery_prefix": "homeassistant",
+        },
+        # REST polling of HA is not used: everything goes through MQTT.
+        "home_assistant": {"url": "", "token": ""},
+        "pets": {str(p["slot"]): p["name"] for p in opts.get("pets", [])},
+        "toggle_on_in": bool(opts.get("toggle_on_in", True)),
+        "curfew_fallback": {
+            "lock_time": opts.get("curfew_lock", "18:30"),
+            "unlock_time": opts.get("curfew_unlock", "06:00"),
+        },
+        "enforce_curfew": bool(opts.get("enforce_curfew", False)),
+        "keep_clock_synced": bool(opts.get("keep_clock_synced", True)),
+        "clock_tolerance_min": 5,
+        "daily_clock_sync": "03:30",
+        "ota_enabled": True,
+        "ota_port": WEB_PORT,
+        "ota_dir": "/data/ota",
+        "firmware_dir": "/app/firmware",
+    }
+    if opts.get("esp32_ip"):
+        cfg["esp32_ip"] = opts["esp32_ip"]
+    if opts.get("bridge_ip"):
+        cfg["bridge_ip"] = opts["bridge_ip"]
+    return cfg
+
+
+def firmware_version() -> str:
+    try:
+        with open("/app/firmware/ver.txt") as f:
+            return f.read().strip()
+    except OSError:
+        return "unknown"
+
+
+def maybe_flash(opts: dict) -> None:
+    if not opts.get("flash_esp32"):
+        return
+    port = opts.get("serial_port")
+    if not port:
+        log("flash_esp32 is on but no serial_port is set; skipping flash.")
+        return
+    version = firmware_version()
+    marker = f"{port}|{version}"
+    try:
+        with open(FLASHED_MARKER) as f:
+            if f.read().strip() == marker:
+                log(f"Firmware {version} already flashed to {port}; skipping. "
+                    "Turn flash_esp32 off now that the ESP32 is set up.")
+                return
+    except OSError:
+        pass
+    log(f"Flashing ESP32-C5 on {port} with firmware {version} ...")
+    rc = subprocess.call([
+        sys.executable, "-m", "esptool", "--chip", "esp32c5", "--port", port,
+        "write_flash", "0x0", FIRMWARE,
+    ])
+    if rc == 0:
+        with open(FLASHED_MARKER, "w") as f:
+            f.write(marker)
+        log("Flash complete. Unplug the ESP32, power it near the cat flap, then join the "
+            "'SureFlap-Hub-Setup' Wi-Fi to configure it (see the add-on Documentation tab).")
+    else:
+        log(f"esptool failed (exit {rc}). Hold BOOT while plugging in the board and retry.")
+
+
+def main() -> None:
+    with open(OPTIONS) as f:
+        opts = json.load(f)
+
+    if opts.get("timezone"):
+        os.environ["TZ"] = opts["timezone"]
+    tz = os.environ.get("TZ", "")
+    if not tz:
+        log("WARNING: no timezone set. Set the 'timezone' option (e.g. Europe/London); "
+            "the bridge needs local time to match the flap's clock.")
+    else:
+        log(f"Timezone: {tz}")
+
+    cfg = build_config(opts)
+    with open(CONFIG, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.chmod(CONFIG, 0o600)
+    mq = cfg["mqtt"]
+    log(f"MQTT: {mq['host']}:{mq['port']} user={'(set)' if mq['username'] else '(none)'}; "
+        f"pets: {cfg['pets'] or '(none configured)'}; firmware: {firmware_version()}")
+
+    maybe_flash(opts)
+
+    delay = 5
+    while True:
+        started = time.time()
+        rc = subprocess.call([sys.executable, "-u", BRIDGE, "-c", CONFIG])
+        if time.time() - started > 300:
+            delay = 5
+        log(f"Bridge exited with code {rc}; restarting in {delay}s")
+        time.sleep(delay)
+        delay = min(delay * 2, 120)
+
+
+if __name__ == "__main__":
+    main()

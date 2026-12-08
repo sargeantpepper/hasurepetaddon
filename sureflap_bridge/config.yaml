@@ -1,0 +1,51 @@
+name: SureFlap Local Bridge
+version: "0.1.0"
+slug: sureflap_bridge
+description: >-
+  Local, cloud-free control of a SureFlap Microchip Cat Flap Connect via an
+  ESP32-C5 hub (wraps simondo/sureflap-esp32-hub).
+url: https://github.com/simondo/sureflap-esp32-hub
+arch:
+  - amd64
+  - aarch64
+  - armv7
+init: false
+startup: services
+boot: auto
+# The ESP32 talks to the bridge over UDP 17754/17756 and fetches firmware
+# updates over HTTP, so the bridge has to sit directly on your LAN.
+host_network: true
+services:
+  - mqtt:need
+# Only used if you flash the ESP32 over USB from this add-on.
+uart: true
+webui: "http://[HOST]:[PORT:8000]/"
+watchdog: "tcp://[HOST]:[PORT:8000]"
+options:
+  pets:
+    - slot: 1
+      name: Cat
+  toggle_on_in: true
+  curfew_lock: "18:30"
+  curfew_unlock: "06:00"
+  enforce_curfew: false
+  keep_clock_synced: true
+  flash_esp32: false
+schema:
+  pets:
+    - slot: int(1,32)
+      name: str
+  toggle_on_in: bool
+  curfew_lock: match(^([01]\d|2[0-3]):[0-5]\d$)
+  curfew_unlock: match(^([01]\d|2[0-3]):[0-5]\d$)
+  enforce_curfew: bool
+  keep_clock_synced: bool
+  esp32_ip: str?
+  bridge_ip: str?
+  timezone: str?
+  flash_esp32: bool
+  serial_port: device(subsystem=tty)?
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_username: str?
+  mqtt_password: password?

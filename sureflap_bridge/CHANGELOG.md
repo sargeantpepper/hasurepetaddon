@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+- Scan mode also enables promiscuous listening when the ESP32 runs the SNIFF test firmware
+  (`kb 8 1`); harmless on the official firmware.
+
 ## 0.3.0
 - New `scan` option: puts the ESP32 into listen-only mode and hops channels 11-26 to find
   which channel a Sure hub is using.

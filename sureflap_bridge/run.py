@@ -232,7 +232,8 @@ def setup_capture(opts: dict) -> None:
 
 
 # --- Channel scan ------------------------------------------------------------
-SCAN_COMMANDS = ["kb 5 1", "kb 6 0", "hop 3000"]  # listen-only, radio always on, hop every 3 s
+SCAN_COMMANDS = ["kb 5 1", "kb 6 0", "kb 8 1", "hop 3000"]
+# listen-only, radio always on, promiscuous (SNIFF firmware only; ignored otherwise), hop every 3 s
 
 
 def esp32_ip(opts: dict) -> str:

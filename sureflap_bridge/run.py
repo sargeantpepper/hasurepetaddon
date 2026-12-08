@@ -8,8 +8,10 @@ over USB, then runs the upstream bridge and restarts it if it exits.
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -19,6 +21,7 @@ BRIDGE = "/app/sureflap_bridge.py"
 FIRMWARE = "/app/firmware/sureflap_hub_merged.bin"
 FLASHED_MARKER = "/data/.flashed_firmware"
 WEB_PORT = 8000
+CAPTURE_DIR = "/share/sureflap"
 
 
 def log(msg: str) -> None:
@@ -66,7 +69,7 @@ def build_config(opts: dict) -> dict:
         "stat_listen_port": 17756,
         "state_file": "/data/state.json",
         "log_file": "",
-        "pcap_file": "",
+        "pcap_file": opts.get("_pcap_path", ""),
         "mqtt": {
             "enabled": True,
             "host": host,
@@ -139,6 +142,94 @@ def maybe_flash(opts: dict) -> None:
         log(f"esptool failed (exit {rc}). Hold BOOT while plugging in the board and retry.")
 
 
+# --- Radio capture -----------------------------------------------------------
+FRAME_TYPES = {0: "beacon", 1: "data", 2: "ack", 3: "command"}
+
+
+def parse_mac_header(frame: bytes):
+    """Return (type, src_pan, src_addr, dst_pan, dst_addr) of an 802.15.4 frame.
+
+    Addresses are hex strings in the byte order they appear in the frame, which
+    is the order the firmware's HUB_EUI64_INIT uses.
+    """
+    if len(frame) < 3:
+        return None
+    fcf = frame[0] | (frame[1] << 8)
+    ftype = fcf & 7
+    panc = (fcf >> 6) & 1
+    dam = (fcf >> 10) & 3
+    sam = (fcf >> 14) & 3
+    o = 3
+    dst_pan = dst = src_pan = src = None
+    if dam:
+        if o + 2 > len(frame):
+            return None
+        dst_pan = frame[o] | (frame[o + 1] << 8)
+        o += 2
+        n = 2 if dam == 2 else 8
+        dst = frame[o:o + n].hex(":")
+        o += n
+    if sam:
+        if not (panc and dam):
+            if o + 2 > len(frame):
+                return None
+            src_pan = frame[o] | (frame[o + 1] << 8)
+            o += 2
+        else:
+            src_pan = dst_pan
+        n = 2 if sam == 2 else 8
+        if o + n > len(frame):
+            return None
+        src = frame[o:o + n].hex(":")
+    return FRAME_TYPES.get(ftype, f"type{ftype}"), src_pan, src, dst_pan, dst
+
+
+def watch_capture(path: str) -> None:
+    """Follow the bridge's pcap file and log each new radio address seen."""
+    seen = set()
+    pos = 24  # skip pcap global header
+    while True:
+        try:
+            with open(path, "rb") as f:
+                f.seek(pos)
+                while True:
+                    hdr = f.read(16)
+                    if len(hdr) < 16:
+                        break
+                    _, _, incl, _ = struct.unpack("<IIII", hdr)
+                    frame = f.read(incl)
+                    if len(frame) < incl:
+                        break
+                    pos = f.tell()
+                    info = parse_mac_header(frame)
+                    if not info:
+                        continue
+                    ftype, src_pan, src, dst_pan, dst = info
+                    key = (ftype, src_pan, src)
+                    if src and key not in seen:
+                        seen.add(key)
+                        pan = f"0x{src_pan:04x}" if src_pan is not None else "?"
+                        to = f" -> {dst} (PAN 0x{dst_pan:04x})" if dst else ""
+                        log(f"CAPTURE new {ftype} frame from {src} (PAN {pan}){to}; "
+                            f"raw: {frame[:40].hex()}")
+        except FileNotFoundError:
+            pass
+        except Exception as e:  # noqa: BLE001
+            log(f"capture watcher error: {e}")
+        time.sleep(1)
+
+
+def setup_capture(opts: dict) -> None:
+    if not opts.get("capture"):
+        return
+    os.makedirs(CAPTURE_DIR, exist_ok=True)
+    path = os.path.join(CAPTURE_DIR, time.strftime("capture-%Y%m%d-%H%M%S.pcap"))
+    opts["_pcap_path"] = path
+    log(f"Radio capture ON: saving to {path} (Samba/SSH: share/sureflap). "
+        "New radio addresses will be logged with a CAPTURE prefix.")
+    threading.Thread(target=watch_capture, args=(path,), daemon=True).start()
+
+
 def main() -> None:
     with open(OPTIONS) as f:
         opts = json.load(f)
@@ -152,6 +243,7 @@ def main() -> None:
     else:
         log(f"Timezone: {tz}")
 
+    setup_capture(opts)
     cfg = build_config(opts)
     with open(CONFIG, "w") as f:
         json.dump(cfg, f, indent=2)

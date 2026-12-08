@@ -50,3 +50,8 @@ configuration:
   mqtt_password:
     name: MQTT password
     description: Optional.
+  capture:
+    name: Capture radio traffic
+    description: >-
+      Save every radio frame the ESP32 hears to /share/sureflap and log each new radio address.
+      For troubleshooting pairing; turn it off afterwards.

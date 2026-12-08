@@ -1,5 +1,5 @@
 name: SureFlap Local Bridge
-version: "0.1.0"
+version: "0.2.0"
 slug: sureflap_bridge
 description: >-
   Local, cloud-free control of a SureFlap Microchip Cat Flap Connect via an
@@ -19,6 +19,9 @@ services:
   - mqtt:need
 # Only used if you flash the ESP32 over USB from this add-on.
 uart: true
+# /share/sureflap holds radio captures when the capture option is on.
+map:
+  - share:rw
 webui: "http://[HOST]:[PORT:8000]/"
 watchdog: "tcp://[HOST]:[PORT:8000]"
 options:
@@ -31,6 +34,7 @@ options:
   enforce_curfew: false
   keep_clock_synced: true
   flash_esp32: false
+  capture: false
 schema:
   pets:
     - slot: int(1,32)
@@ -44,6 +48,7 @@ schema:
   bridge_ip: str?
   timezone: str?
   flash_esp32: bool
+  capture: bool
   serial_port: device(subsystem=tty)?
   mqtt_host: str?
   mqtt_port: port?

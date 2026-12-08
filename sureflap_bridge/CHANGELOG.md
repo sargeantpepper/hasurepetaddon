@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+- New `scan` option: puts the ESP32 into listen-only mode and hops channels 11-26 to find
+  which channel a Sure hub is using.
+
 ## 0.2.0
 - New `capture` option: saves radio traffic to `/share/sureflap/*.pcap` and logs every
   new 802.15.4 source address (for finding a Sure hub's address when pairing fails).

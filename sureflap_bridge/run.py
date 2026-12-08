@@ -230,6 +230,48 @@ def setup_capture(opts: dict) -> None:
     threading.Thread(target=watch_capture, args=(path,), daemon=True).start()
 
 
+
+# --- Channel scan ------------------------------------------------------------
+SCAN_COMMANDS = ["kb 5 1", "kb 6 0", "hop 3000"]  # listen-only, radio always on, hop every 3 s
+
+
+def esp32_ip(opts: dict) -> str:
+    if opts.get("esp32_ip"):
+        return opts["esp32_ip"]
+    try:
+        with open("/data/state.json") as f:
+            return json.load(f).get("esp32_ip", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def scan_loop(opts: dict) -> None:
+    """Keep the ESP32 in listen-only channel-hopping mode (re-sent in case it reboots)."""
+    announced = False
+    while True:
+        ip = esp32_ip(opts)
+        if ip:
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                for cmd in SCAN_COMMANDS:
+                    s.sendto(cmd.encode(), (ip, 17755))
+                    time.sleep(0.2)
+                s.close()
+                if not announced:
+                    log(f"Channel scan ON: ESP32 {ip} is listen-only and hopping channels 11-26 "
+                        "(3 s each). Per-channel counts appear in the STAT lines. Turn 'scan' off and "
+                        "unplug/replug the ESP32 to return to normal.")
+                    announced = True
+            except OSError as e:
+                log(f"scan: could not reach ESP32 at {ip}: {e}")
+        time.sleep(60)
+
+
+def setup_scan(opts: dict) -> None:
+    if opts.get("scan"):
+        threading.Thread(target=scan_loop, args=(opts,), daemon=True).start()
+
+
 def main() -> None:
     with open(OPTIONS) as f:
         opts = json.load(f)
@@ -253,6 +295,7 @@ def main() -> None:
         f"pets: {cfg['pets'] or '(none configured)'}; firmware: {firmware_version()}")
 
     maybe_flash(opts)
+    setup_scan(opts)
 
     delay = 5
     while True:

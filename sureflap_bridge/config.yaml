@@ -1,5 +1,5 @@
 name: SureFlap Local Bridge
-version: "0.2.0"
+version: "0.3.0"
 slug: sureflap_bridge
 description: >-
   Local, cloud-free control of a SureFlap Microchip Cat Flap Connect via an
@@ -35,6 +35,7 @@ options:
   keep_clock_synced: true
   flash_esp32: false
   capture: false
+  scan: false
 schema:
   pets:
     - slot: int(1,32)
@@ -49,6 +50,7 @@ schema:
   timezone: str?
   flash_esp32: bool
   capture: bool
+  scan: bool
   serial_port: device(subsystem=tty)?
   mqtt_host: str?
   mqtt_port: port?

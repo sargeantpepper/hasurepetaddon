@@ -55,3 +55,8 @@ configuration:
     description: >-
       Save every radio frame the ESP32 hears to /share/sureflap and log each new radio address.
       For troubleshooting pairing; turn it off afterwards.
+  scan:
+    name: Scan all channels (listen-only)
+    description: >-
+      Troubleshooting: makes the ESP32 stop transmitting and hop across channels 11-26 so you can
+      see which channel your Sure hub uses. Turn off and power-cycle the ESP32 afterwards.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- New `esp32_commands` option: sends control commands (e.g. `kb 8 20`) to the ESP32 every
+  60 s, for pairing experiments without a command line.
+
 ## 0.4.0
 - Scan mode also enables promiscuous listening when the ESP32 runs the SNIFF test firmware
   (`kb 8 1`); harmless on the official firmware.

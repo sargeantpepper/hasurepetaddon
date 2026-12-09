@@ -247,29 +247,32 @@ def esp32_ip(opts: dict) -> str:
 
 
 def scan_loop(opts: dict) -> None:
-    """Keep the ESP32 in listen-only channel-hopping mode (re-sent in case it reboots)."""
+    """Send scan and/or custom commands to the ESP32 every 60 s (re-sent in case it reboots)."""
+    commands = (SCAN_COMMANDS if opts.get("scan") else []) + list(opts.get("esp32_commands") or [])
     announced = False
     while True:
         ip = esp32_ip(opts)
         if ip:
             try:
                 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-                for cmd in SCAN_COMMANDS:
+                for cmd in commands:
                     s.sendto(cmd.encode(), (ip, 17755))
                     time.sleep(0.2)
                 s.close()
-                if not announced:
+                if not announced and opts.get("esp32_commands"):
+                    log(f"Sending to ESP32 {ip} every 60 s: {opts['esp32_commands']}")
+                if not announced and opts.get("scan"):
                     log(f"Channel scan ON: ESP32 {ip} is listen-only and hopping channels 11-26 "
                         "(3 s each). Per-channel counts appear in the STAT lines. Turn 'scan' off and "
                         "unplug/replug the ESP32 to return to normal.")
-                    announced = True
+                announced = True
             except OSError as e:
                 log(f"scan: could not reach ESP32 at {ip}: {e}")
         time.sleep(60)
 
 
 def setup_scan(opts: dict) -> None:
-    if opts.get("scan"):
+    if opts.get("scan") or opts.get("esp32_commands"):
         threading.Thread(target=scan_loop, args=(opts,), daemon=True).start()
 
 

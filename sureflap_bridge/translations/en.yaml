@@ -60,3 +60,8 @@ configuration:
     description: >-
       Troubleshooting: makes the ESP32 stop transmitting and hop across channels 11-26 so you can
       see which channel your Sure hub uses. Turn off and power-cycle the ESP32 afterwards.
+  esp32_commands:
+    name: ESP32 commands
+    description: >-
+      Troubleshooting: control commands sent to the ESP32 every 60 s, for example "kb 8 20".
+      Leave empty for normal use.

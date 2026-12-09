@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+- Last flap activity now also keeps the raw (scrambled) messages and the announcing
+  check-in as attributes, so Home Assistant's history holds them for later decoding.
+
 ## 0.7.0
 - New **Last flap activity** sensor (timestamp) with the event kind (pet passage /
   status report), message sizes and flap clock as attributes, plus an `ACTIVITY` log line

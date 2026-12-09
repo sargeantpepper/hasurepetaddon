@@ -50,6 +50,8 @@ def _on_checkin(self, b: bytes) -> None:
     if not parsed:
         return
     flags, adc, clock = parsed
+    if flags & 0x01:
+        self._ci_raw = b.hex()
     # One update per flap-clock minute (check-ins arrive every ~5 s).
     last = getattr(self, "_ci_last", None)
     if last and last[0] == clock and abs(adc - last[1]) < 3:
@@ -96,12 +98,13 @@ def _on_data(self, b: bytes) -> None:
     now = time.time()
     ev = getattr(self, "_act", None)
     if not ev or now - ev["last"] > EVENT_GAP_S:
-        ev = {"start": now, "last": now, "lengths": [], "seqs": [], "kind": None}
+        ev = {"start": now, "last": now, "lengths": [], "seqs": [], "raw": [], "kind": None}
         self._act = ev
         self._act_count = getattr(self, "_act_count", 0) + 1
     ev["last"] = now
     ev["lengths"].append(len(b))
     ev["seqs"].append(f"{b[1]:02x}")
+    ev["raw"].append(b.hex())
     kind = classify(ev["lengths"])
     flap_clock = (getattr(self, "_ci_last", None) or (None,))[0]
     t = time.strftime("%H:%M:%S", time.localtime(ev["start"]))
@@ -116,6 +119,9 @@ def _on_data(self, b: bytes) -> None:
         "message_counters": ev["seqs"],
         "flap_clock": flap_clock,
         "session": b[2:4].hex(),
+        # raw (still scrambled) messages, kept in HA history for later decoding work
+        "messages": ev["raw"],
+        "checkin": getattr(self, "_ci_raw", None),
         "events_since_start": self._act_count,
     }
     self._mqtt_pub("activity/state", ts, retain=True)

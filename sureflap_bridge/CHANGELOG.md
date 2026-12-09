@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+- New **Last flap activity** sensor (timestamp) with the event kind (pet passage /
+  status report), message sizes and flap clock as attributes, plus an `ACTIVITY` log line
+  per event. Works without the session key; direction and pet are not decoded yet.
+
 ## 0.6.0
 - Battery and flap-clock sensors now update from the flap's 5 s check-ins, so they work
   straight after pairing (some flaps never send the hourly report the bridge waited for).

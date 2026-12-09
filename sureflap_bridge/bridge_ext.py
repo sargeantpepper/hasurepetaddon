@@ -11,6 +11,7 @@ This module loads the unmodified upstream bridge, wraps handle_stat_line(), and 
 the check-in battery and clock into the bridge's own battery sensor and clock check.
 No session key is needed, so the sensors work straight after pairing.
 """
+import datetime
 import importlib.util
 import re
 import sys
@@ -18,6 +19,12 @@ import time
 
 UPSTREAM = "/app/sureflap_bridge.py"
 ONLINE_RE = re.compile(r"\bHUB .* online (08[0-9a-f]{10,})\s*$")
+DATA_RE = re.compile(r"\bHUB .* data (01[0-9a-f]{8,})\s*$")
+EVENT_GAP_S = 20  # data messages closer together than this belong to one event
+
+# Message sizes seen from a Cat Flap Connect on newer firmware (2026-12-09):
+#   38 B (sent twice, ~5 s apart) = pet passage;  57 B = battery/status report.
+KIND_BY_LEN = {38: "pet passage", 57: "status report"}
 
 
 def _load_upstream(path: str = UPSTREAM):
@@ -74,21 +81,99 @@ def _on_checkin(self, b: bytes) -> None:
     self.push_settings_sensor()
 
 
+def classify(lengths) -> str:
+    for n in lengths:
+        if KIND_BY_LEN.get(n) == "pet passage":
+            return "pet passage"
+    for n in lengths:
+        if n in KIND_BY_LEN:
+            return KIND_BY_LEN[n]
+    return "other"
+
+
+def _on_data(self, b: bytes) -> None:
+    """Group data messages into activity events and publish 'Last flap activity'."""
+    now = time.time()
+    ev = getattr(self, "_act", None)
+    if not ev or now - ev["last"] > EVENT_GAP_S:
+        ev = {"start": now, "last": now, "lengths": [], "seqs": [], "kind": None}
+        self._act = ev
+        self._act_count = getattr(self, "_act_count", 0) + 1
+    ev["last"] = now
+    ev["lengths"].append(len(b))
+    ev["seqs"].append(f"{b[1]:02x}")
+    kind = classify(ev["lengths"])
+    flap_clock = (getattr(self, "_ci_last", None) or (None,))[0]
+    t = time.strftime("%H:%M:%S", time.localtime(ev["start"]))
+    if kind != ev["kind"]:
+        self.log(f"ACTIVITY {t} {kind} (message sizes {', '.join(map(str, ev['lengths']))}; "
+                 f"flap clock {flap_clock})")
+    ev["kind"] = kind
+    ts = datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds")
+    attrs = {
+        "kind": kind,
+        "message_sizes": ev["lengths"],
+        "message_counters": ev["seqs"],
+        "flap_clock": flap_clock,
+        "session": b[2:4].hex(),
+        "events_since_start": self._act_count,
+    }
+    self._mqtt_pub("activity/state", ts, retain=True)
+    self._mqtt_pub("activity/attrs", attrs, retain=True)
+
+
+def _publish_activity_discovery(self) -> None:
+    if not getattr(self, "mqtt_client", None):
+        return
+    dp, p = self.mqtt_discovery_prefix, self.mqtt_prefix
+    cfg = {
+        "name": "Last flap activity",
+        "unique_id": "sureflap_catflap_last_activity",
+        "default_entity_id": "sensor.catflap_last_activity",
+        "device_class": "timestamp",
+        "state_topic": f"{p}/activity/state",
+        "json_attributes_topic": f"{p}/activity/attrs",
+        "icon": "mdi:cat",
+        "device": {"identifiers": ["sureflap_esp32_hub"]},
+        "availability_topic": f"{p}/status",
+        "payload_available": "online",
+        "payload_not_available": "offline",
+    }
+    self._mqtt_pub(f"{dp}/sensor/sureflap_last_activity/config", cfg, retain=True)
+
+
 def install(mod) -> None:
     cls = mod.SureFlapBridge
     orig = cls.handle_stat_line
 
     def handle_stat_line(self, line: str) -> None:
         orig(self, line)
-        m = ONLINE_RE.search(line)
-        if not m:
-            return
-        try:
-            _on_checkin(self, bytes.fromhex(m.group(1)))
-        except Exception as e:  # never let the extension break the bridge
-            self.log(f"CHECK-IN parse error: {e}")
+        try:  # never let the extension break the bridge
+            m = ONLINE_RE.search(line)
+            if m:
+                _on_checkin(self, bytes.fromhex(m.group(1)))
+                return
+            m = DATA_RE.search(line)
+            if m:
+                b = bytes.fromhex(m.group(1))
+                # the ESP32 logs each message twice; skip exact repeats within 2 s
+                last = getattr(self, "_data_last", (None, 0.0))
+                if last[0] == b and time.time() - last[1] < 2:
+                    return
+                self._data_last = (b, time.time())
+                _on_data(self, b)
+        except Exception as e:
+            self.log(f"EXTENSION error: {e}")
 
     cls.handle_stat_line = handle_stat_line
+
+    orig_disc = cls._publish_mqtt_discovery
+
+    def _publish_mqtt_discovery(self) -> None:
+        orig_disc(self)
+        _publish_activity_discovery(self)
+
+    cls._publish_mqtt_discovery = _publish_mqtt_discovery
 
 
 if __name__ == "__main__":

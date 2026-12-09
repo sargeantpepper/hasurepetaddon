@@ -75,6 +75,10 @@ odd hour, which can take up to about an hour after pairing. This is expected.
 
 ## Day-to-day notes
 
+- **Last flap activity** shows when the flap last reported something. On the newer flap
+  firmware the pet events can't be decoded yet, so it tells you *that* the flap was used,
+  not which way or by whom. Each event is also logged as `ACTIVITY …`.
+
 - **Battery and flap clock** come from the flap's regular check-ins (every ~5 s), so they
   appear within a minute of pairing. Some flaps never send the hourly report the upstream
   bridge relies on; this add-on reads the same values from the check-ins instead.

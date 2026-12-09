@@ -77,7 +77,8 @@ odd hour, which can take up to about an hour after pairing. This is expected.
 
 - **Last flap activity** shows when the flap last reported something. On the newer flap
   firmware the pet events can't be decoded yet, so it tells you *that* the flap was used,
-  not which way or by whom. Each event is also logged as `ACTIVITY …`.
+  not which way or by whom. Each event is also logged as `ACTIVITY …` and added as one
+  line to `share/sureflap/events.csv` (open it with the File editor or Samba add-on).
 
 - **Battery and flap clock** come from the flap's regular check-ins (every ~5 s), so they
   appear within a minute of pairing. Some flaps never send the hourly report the upstream

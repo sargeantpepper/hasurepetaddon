@@ -11,16 +11,23 @@ This module loads the unmodified upstream bridge, wraps handle_stat_line(), and 
 the check-in battery and clock into the bridge's own battery sensor and clock check.
 No session key is needed, so the sensors work straight after pairing.
 """
+import csv
 import datetime
 import importlib.util
+import os
 import re
 import sys
+import threading
 import time
 
 UPSTREAM = "/app/sureflap_bridge.py"
 ONLINE_RE = re.compile(r"\bHUB .* online (08[0-9a-f]{10,})\s*$")
 DATA_RE = re.compile(r"\bHUB .* data (01[0-9a-f]{8,})\s*$")
 EVENT_GAP_S = 20  # data messages closer together than this belong to one event
+EVENTS_CSV = os.environ.get("SUREFLAP_EVENTS_CSV", "/share/sureflap/events.csv")
+CSV_HEADER = ["time", "kind", "flap_clock", "session", "message_sizes", "message_counters",
+              "checkin", "messages", "direction"]
+_csv_lock = threading.Lock()
 
 # Message sizes seen from a Cat Flap Connect on newer firmware (2026-12-09):
 #   38 B (sent twice, ~5 s apart) = pet passage;  57 B = battery/status report.
@@ -93,11 +100,47 @@ def classify(lengths) -> str:
     return "other"
 
 
+def _write_event_row(self, ev) -> None:
+    """Append one finished event to events.csv (direction left blank for the user)."""
+    with _csv_lock:
+        if ev.get("written"):
+            return
+        ev["written"] = True
+        try:
+            os.makedirs(os.path.dirname(EVENTS_CSV), exist_ok=True)
+            new = not os.path.exists(EVENTS_CSV)
+            with open(EVENTS_CSV, "a", newline="") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(CSV_HEADER)
+                w.writerow([
+                    datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds"),
+                    ev["kind"], ev.get("flap_clock") or "", ev.get("session") or "",
+                    " ".join(map(str, ev["lengths"])), " ".join(ev["seqs"]),
+                    ev.get("checkin") or "", " ".join(ev["raw"]), "",
+                ])
+        except Exception as e:
+            self.log(f"EVENTS file error: {e}")
+
+
+def _schedule_write(self, ev) -> None:
+    t = ev.get("timer")
+    if t:
+        t.cancel()
+    ev["timer"] = threading.Timer(EVENT_GAP_S, _write_event_row, args=(self, ev))
+    ev["timer"].daemon = True
+    ev["timer"].start()
+
+
 def _on_data(self, b: bytes) -> None:
     """Group data messages into activity events and publish 'Last flap activity'."""
     now = time.time()
     ev = getattr(self, "_act", None)
     if not ev or now - ev["last"] > EVENT_GAP_S:
+        if ev:
+            if ev.get("timer"):
+                ev["timer"].cancel()
+            _write_event_row(self, ev)  # previous event is complete
         ev = {"start": now, "last": now, "lengths": [], "seqs": [], "raw": [], "kind": None}
         self._act = ev
         self._act_count = getattr(self, "_act_count", 0) + 1
@@ -112,6 +155,10 @@ def _on_data(self, b: bytes) -> None:
         self.log(f"ACTIVITY {t} {kind} (message sizes {', '.join(map(str, ev['lengths']))}; "
                  f"flap clock {flap_clock})")
     ev["kind"] = kind
+    ev["flap_clock"] = flap_clock
+    ev["session"] = b[2:4].hex()
+    ev["checkin"] = getattr(self, "_ci_raw", None)
+    _schedule_write(self, ev)
     ts = datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds")
     attrs = {
         "kind": kind,

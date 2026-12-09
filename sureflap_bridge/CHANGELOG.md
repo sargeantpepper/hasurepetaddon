@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+- Every flap event is also appended to `share/sureflap/events.csv` (time, kind, flap
+  clock, session, check-in and raw messages, plus an empty `direction` column to fill in).
+
 ## 0.7.1
 - Last flap activity now also keeps the raw (scrambled) messages and the announcing
   check-in as attributes, so Home Assistant's history holds them for later decoding.

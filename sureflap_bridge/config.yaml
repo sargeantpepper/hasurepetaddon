@@ -1,5 +1,5 @@
 name: SureFlap Local Bridge
-version: "0.5.0"
+version: "0.6.0"
 slug: sureflap_bridge
 description: >-
   Local, cloud-free control of a SureFlap Microchip Cat Flap Connect via an

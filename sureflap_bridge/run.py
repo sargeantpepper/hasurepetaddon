@@ -17,7 +17,7 @@ import urllib.request
 
 OPTIONS = "/data/options.json"
 CONFIG = "/data/config.json"
-BRIDGE = "/app/sureflap_bridge.py"
+BRIDGE = "/bridge_ext.py"  # upstream /app/sureflap_bridge.py + check-in battery/clock extension
 FIRMWARE = "/app/firmware/sureflap_hub_merged.bin"
 FLASHED_MARKER = "/data/.flashed_firmware"
 WEB_PORT = 8000

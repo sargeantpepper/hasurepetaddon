@@ -75,6 +75,10 @@ odd hour, which can take up to about an hour after pairing. This is expected.
 
 ## Day-to-day notes
 
+- **Battery and flap clock** come from the flap's regular check-ins (every ~5 s), so they
+  appear within a minute of pairing. Some flaps never send the hourly report the upstream
+  bridge relies on; this add-on reads the same values from the check-ins instead.
+
 - **Batteries:** removing them resets the flap's clock and curfew. With **Keep flap clock
   synced** and **Enforce curfew** on, the bridge puts both back automatically.
   Below about 4.9 V the lock motor can stall.

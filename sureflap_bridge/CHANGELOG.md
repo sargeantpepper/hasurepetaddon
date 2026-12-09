@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+- Battery and flap-clock sensors now update from the flap's 5 s check-ins, so they work
+  straight after pairing (some flaps never send the hourly report the bridge waited for).
+
 ## 0.5.0
 - New `esp32_commands` option: sends control commands (e.g. `kb 8 20`) to the ESP32 every
   60 s, for pairing experiments without a command line.

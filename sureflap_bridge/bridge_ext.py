@@ -97,7 +97,9 @@ def _on_checkin(self, b: bytes) -> None:
 # passages are batched). Within one session its bytes 25-31 are fixed and bytes 23 and 24
 # differ by exactly one bit between "in" and "out" (confirmed on 7/7 labelled passages,
 # 2026-12-09/10). The session key changes after a power cut, so each new session is
-# calibrated once from one labelled passage ("Last passage was in/out" buttons).
+# calibrated once: automatically from where the pet was last seen (its first passage must
+# go the other way), or from one labelled passage ("Last passage was in/out" buttons),
+# which also corrects a wrong automatic guess.
 DIR_SIG = slice(25, 32)
 PASSAGE_LENS = (38, 69)
 
@@ -137,27 +139,81 @@ def _emit_direction(self, direction: str, flap_clock) -> None:
     self._emit_pet(time.strftime("%H:%M:%S"), direction, slot, flap_clock or "")
 
 
+def _set_cal(self, b: bytes, direction: str, auto: bool) -> str:
+    """Store the calibration for b's session, given that movement record b went `direction`."""
+    session = b[2:4].hex()
+    flip = 0 if direction == "out" else 1
+    self.state.setdefault("dir_cal", {})[session] = {
+        "sig": b[DIR_SIG].hex(), "out23": b[23] ^ flip, "out24": b[24] ^ flip,
+        "set": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "auto": auto,
+    }
+    self._save_state()
+    _publish_cal_state(self)
+    return session
+
+
+def _redecode(self, ev) -> list:
+    """Directions of an event's messages under the current calibration (retransmissions once)."""
+    seen, dirs = set(), []
+    for b in ev.get("bytes", []):
+        d = direction_of(self, b)
+        if d and b[1] not in seen:
+            seen.add(b[1])
+            dirs.append(d)
+    ev["done_ctrs"] = seen
+    return dirs
+
+
+def _sole_pet(self):
+    return next(iter(self.pets.values())) if len(self.pets) == 1 else None
+
+
+def auto_calibrate(self, ev, b: bytes):
+    """First passage of an uncalibrated session (e.g. after a battery change): the pet must
+    be going the opposite way to where the bridge last saw it. Returns the direction or None."""
+    if len(b) not in PASSAGE_LENS or len(ev["bytes"]) != 1:
+        return None  # only an event's first message is the movement record
+    # If the scrambling didn't actually change with the new session, an earlier
+    # calibration's signature still matches: reuse it (no guess needed).
+    for old_session, c in (self.state.get("dir_cal") or {}).items():
+        if c.get("sig") == b[DIR_SIG].hex() and (b[23], b[24]) in (
+                (c["out23"], c["out24"]), (c["out23"] ^ 1, c["out24"] ^ 1)):
+            self.state["dir_cal"][b[2:4].hex()] = {**c, "reused_from": old_session}
+            self._save_state()
+            _publish_cal_state(self)
+            self.log(f"DIRECTION: new session {b[2:4].hex()} uses the same scrambling as "
+                     f"session {old_session}; reusing its calibration")
+            return direction_of(self, b)
+    pet = _sole_pet(self)
+    where = (self.state.get("location") or {}).get(pet) if pet else None
+    if where not in ("inside", "outside"):
+        return None
+    direction = "out" if where == "inside" else "in"
+    session = _set_cal(self, b, direction, auto=True)
+    self.log(f"DIRECTION: new session {session} auto-calibrated - {pet} was {where}, so this "
+             f"passage is '{direction}'. If that's wrong, press 'Last passage was "
+             f"{'in' if direction == 'out' else 'out'}'")
+    return direction
+
+
 def calibrate(self, direction: str) -> None:
-    """Called from the 'Last passage was in/out' buttons."""
+    """Called from the 'Last passage was in/out' buttons; also corrects an auto-calibration."""
     ev = getattr(self, "_last_passage", None)
     first = next((b for b in (ev or {}).get("bytes", []) if len(b) in PASSAGE_LENS), None)
     if first is None:
         self.log("DIRECTION: no recent passage to calibrate from - wait for the cat, then press again")
         return
-    session = first[2:4].hex()
-    flip = 0 if direction == "out" else 1
-    self.state.setdefault("dir_cal", {})[session] = {
-        "sig": first[DIR_SIG].hex(), "out23": first[23] ^ flip, "out24": first[24] ^ flip,
-        "set": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
-    }
-    self._save_state()
+    session = _set_cal(self, first, direction, auto=False)
     self.log(f"DIRECTION: session {session} calibrated from the {time.strftime('%H:%M', time.localtime(ev['start']))} "
              f"passage ({direction}); later passages will be decoded automatically")
-    if not ev["dirs"]:
-        ev["dirs"].append(direction)
-        _emit_direction(self, direction, ev.get("flap_clock"))
+    old = list(ev["dirs"])
+    ev["dirs"] = _redecode(self, ev) or [direction]
+    if ev["dirs"] != old:
+        if old:
+            self.log(f"DIRECTION: corrected that passage from {', '.join(old)} to {', '.join(ev['dirs'])}")
+        _emit_direction(self, ev["dirs"][-1], ev.get("flap_clock"))
         _publish_activity(self, ev)
-    _publish_cal_state(self)
 
 
 def _write_event_row(self, ev) -> None:
@@ -199,6 +255,7 @@ def _publish_activity(self, ev) -> None:
         "kind": ev["kind"],
         "direction": ", ".join(ev["dirs"]) or None,
         "direction_calibrated": bool(_cal(self, ev.get("session") or "")),
+        "direction_auto_calibrated": bool((_cal(self, ev.get("session") or "") or {}).get("auto")),
         "message_sizes": ev["lengths"],
         "message_counters": ev["seqs"],
         "flap_clock": ev.get("flap_clock"),
@@ -236,6 +293,8 @@ def _on_data(self, b: bytes) -> None:
     ev["checkin"] = getattr(self, "_ci_raw", None)
 
     direction = direction_of(self, b)
+    if direction is None and not _cal(self, ev["session"]):
+        direction = auto_calibrate(self, ev, b)
     if direction and b[1] in ev["done_ctrs"]:  # retransmission: same counter, already handled
         direction = None
     if direction:

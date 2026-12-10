@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+- **Automatic direction calibration.** The first passage of a new session (e.g. after a
+  battery change) is calibrated from where the cat was last seen: it must be going the
+  other way. If the new session's scrambling matches an earlier session, that calibration
+  is reused. The buttons still work and now also correct a wrong guess, including the
+  cat's inside/outside state.
+- New attribute `direction_auto_calibrated` on Last flap activity.
+
 ## 0.9.0
 - **Pet direction.** Passages are decoded as in/out and fed into the bridge's pet
   inside/outside sensor, Last event sensor and `catflap_event`. Each new session (after a

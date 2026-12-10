@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.2
+- Add-on icon and logo.
+
 ## 0.11.1
 - New battery type `nimh_5` for 5 NiMH cells in series (0% at 5.5 V, 100% at 6.75 V).
 

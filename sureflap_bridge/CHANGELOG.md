@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.4
+- Icon redrawn from a photo of Barry: black cap with a white blaze, amber eyes.
+
 ## 0.11.3
 - Icon cat now looks like Barry: white with a black spot on his head.
 

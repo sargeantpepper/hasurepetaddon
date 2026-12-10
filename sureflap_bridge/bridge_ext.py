@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Add-on extension for the upstream SureFlap bridge (/app/sureflap_bridge.py).
 
-Some flaps (seen on a Cat Flap Connect paired from a newer Sure hub) never send the
-hourly battery/clock register report the upstream bridge waits for. Their 5 s check-in
+Adds, for a Cat Flap Connect on newer firmware (paired from a newer Sure hub):
+  * battery + flap clock from the 5 s check-ins (no hourly report on this firmware),
+  * a "Last flap activity" sensor and share/sureflap/events.csv,
+  * pet direction (in/out) from the movement record, calibrated once per session.
+
+Some flaps never send the hourly battery/clock register report the upstream bridge waits for. Their 5 s check-in
 (the ESP32 logs it as "HUB ... online 08...") carries the same values in clear text:
 
     08 <ctr> <flags> <battery adc> <hour> <minute> ...
@@ -23,15 +27,13 @@ import time
 UPSTREAM = "/app/sureflap_bridge.py"
 ONLINE_RE = re.compile(r"\bHUB .* online (08[0-9a-f]{10,})\s*$")
 DATA_RE = re.compile(r"\bHUB .* data (01[0-9a-f]{8,})\s*$")
-EVENT_GAP_S = 20  # data messages closer together than this belong to one event
+EVENT_GAP_S = 45  # data messages closer together than this belong to one event
+# (a passage's follow-up message has been seen up to 21 s after the movement record)
 EVENTS_CSV = os.environ.get("SUREFLAP_EVENTS_CSV", "/share/sureflap/events.csv")
 CSV_HEADER = ["time", "kind", "flap_clock", "session", "message_sizes", "message_counters",
               "checkin", "messages", "direction"]
 _csv_lock = threading.Lock()
 
-# Message sizes seen from a Cat Flap Connect on newer firmware (2026-12-09):
-#   38 B (sent twice, ~5 s apart) = pet passage;  57 B = battery/status report.
-KIND_BY_LEN = {38: "pet passage", 57: "status report"}
 
 
 def _load_upstream(path: str = UPSTREAM):
@@ -90,18 +92,76 @@ def _on_checkin(self, b: bytes) -> None:
     self.push_settings_sensor()
 
 
-def classify(lengths) -> str:
-    for n in lengths:
-        if KIND_BY_LEN.get(n) == "pet passage":
-            return "pet passage"
-    for n in lengths:
-        if n in KIND_BY_LEN:
-            return KIND_BY_LEN[n]
+# --- Pet direction ------------------------------------------------------------
+# On this flap firmware a passage starts with a "movement" record (38 B, or 69 B when two
+# passages are batched). Within one session its bytes 25-31 are fixed and bytes 23 and 24
+# differ by exactly one bit between "in" and "out" (confirmed on 7/7 labelled passages,
+# 2026-12-09/10). The session key changes after a power cut, so each new session is
+# calibrated once from one labelled passage ("Last passage was in/out" buttons).
+DIR_SIG = slice(25, 32)
+PASSAGE_LENS = (38, 69)
+
+
+def _cal(self, session: str):
+    return (self.state.get("dir_cal") or {}).get(session)
+
+
+def direction_of(self, b: bytes):
+    """'in' / 'out' for a movement record in a calibrated session, else None."""
+    if len(b) < 32:
+        return None
+    cal = _cal(self, b[2:4].hex())
+    if not cal or b[DIR_SIG].hex() != cal["sig"]:
+        return None
+    if (b[23], b[24]) == (cal["out23"], cal["out24"]):
+        return "out"
+    if (b[23], b[24]) == (cal["out23"] ^ 1, cal["out24"] ^ 1):
+        return "in"
+    return None
+
+
+def classify(self, ev) -> str:
+    if ev["dirs"]:
+        return "pet passage"
+    lens = ev["lengths"]
+    if any(n in PASSAGE_LENS for n in lens):
+        return "pet passage"
+    if 57 in lens:
+        return "status report"
     return "other"
 
 
+def _emit_direction(self, direction: str, flap_clock) -> None:
+    """Hand a decoded direction to the upstream bridge (pet sensor, last event, HA event)."""
+    slot = next(iter(self.pets)) if len(self.pets) == 1 else None
+    self._emit_pet(time.strftime("%H:%M:%S"), direction, slot, flap_clock or "")
+
+
+def calibrate(self, direction: str) -> None:
+    """Called from the 'Last passage was in/out' buttons."""
+    ev = getattr(self, "_last_passage", None)
+    first = next((b for b in (ev or {}).get("bytes", []) if len(b) in PASSAGE_LENS), None)
+    if first is None:
+        self.log("DIRECTION: no recent passage to calibrate from - wait for the cat, then press again")
+        return
+    session = first[2:4].hex()
+    flip = 0 if direction == "out" else 1
+    self.state.setdefault("dir_cal", {})[session] = {
+        "sig": first[DIR_SIG].hex(), "out23": first[23] ^ flip, "out24": first[24] ^ flip,
+        "set": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    self._save_state()
+    self.log(f"DIRECTION: session {session} calibrated from the {time.strftime('%H:%M', time.localtime(ev['start']))} "
+             f"passage ({direction}); later passages will be decoded automatically")
+    if not ev["dirs"]:
+        ev["dirs"].append(direction)
+        _emit_direction(self, direction, ev.get("flap_clock"))
+        _publish_activity(self, ev)
+    _publish_cal_state(self)
+
+
 def _write_event_row(self, ev) -> None:
-    """Append one finished event to events.csv (direction left blank for the user)."""
+    """Append one finished event to events.csv."""
     with _csv_lock:
         if ev.get("written"):
             return
@@ -117,7 +177,8 @@ def _write_event_row(self, ev) -> None:
                     datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds"),
                     ev["kind"], ev.get("flap_clock") or "", ev.get("session") or "",
                     " ".join(map(str, ev["lengths"])), " ".join(ev["seqs"]),
-                    ev.get("checkin") or "", " ".join(ev["raw"]), "",
+                    ev.get("checkin") or "", " ".join(ev["raw"]),
+                    ", ".join(ev["dirs"]) + (" (decoded)" if ev["dirs"] else ""),
                 ])
         except Exception as e:
             self.log(f"EVENTS file error: {e}")
@@ -132,8 +193,27 @@ def _schedule_write(self, ev) -> None:
     ev["timer"].start()
 
 
+def _publish_activity(self, ev) -> None:
+    ts = datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds")
+    attrs = {
+        "kind": ev["kind"],
+        "direction": ", ".join(ev["dirs"]) or None,
+        "direction_calibrated": bool(_cal(self, ev.get("session") or "")),
+        "message_sizes": ev["lengths"],
+        "message_counters": ev["seqs"],
+        "flap_clock": ev.get("flap_clock"),
+        "session": ev.get("session"),
+        # raw (still scrambled) messages, kept in HA history for later decoding work
+        "messages": ev["raw"],
+        "checkin": ev.get("checkin"),
+        "events_since_start": getattr(self, "_act_count", 0),
+    }
+    self._mqtt_pub("activity/state", ts, retain=True)
+    self._mqtt_pub("activity/attrs", attrs, retain=True)
+
+
 def _on_data(self, b: bytes) -> None:
-    """Group data messages into activity events and publish 'Last flap activity'."""
+    """Group data messages into events, decode direction, publish 'Last flap activity'."""
     now = time.time()
     ev = getattr(self, "_act", None)
     if not ev or now - ev["last"] > EVENT_GAP_S:
@@ -141,58 +221,84 @@ def _on_data(self, b: bytes) -> None:
             if ev.get("timer"):
                 ev["timer"].cancel()
             _write_event_row(self, ev)  # previous event is complete
-        ev = {"start": now, "last": now, "lengths": [], "seqs": [], "raw": [], "kind": None}
+        ev = {"start": now, "last": now, "lengths": [], "seqs": [], "raw": [], "bytes": [],
+              "dirs": [], "done_ctrs": set(), "kind": None}
         self._act = ev
         self._act_count = getattr(self, "_act_count", 0) + 1
     ev["last"] = now
     ev["lengths"].append(len(b))
     ev["seqs"].append(f"{b[1]:02x}")
     ev["raw"].append(b.hex())
-    kind = classify(ev["lengths"])
+    ev["bytes"].append(b)
     flap_clock = (getattr(self, "_ci_last", None) or (None,))[0]
-    t = time.strftime("%H:%M:%S", time.localtime(ev["start"]))
-    if kind != ev["kind"]:
-        self.log(f"ACTIVITY {t} {kind} (message sizes {', '.join(map(str, ev['lengths']))}; "
-                 f"flap clock {flap_clock})")
-    ev["kind"] = kind
     ev["flap_clock"] = flap_clock
     ev["session"] = b[2:4].hex()
     ev["checkin"] = getattr(self, "_ci_raw", None)
+
+    direction = direction_of(self, b)
+    if direction and b[1] in ev["done_ctrs"]:  # retransmission: same counter, already handled
+        direction = None
+    if direction:
+        ev["done_ctrs"].add(b[1])
+        ev["dirs"].append(direction)
+        _emit_direction(self, direction, flap_clock)
+
+    kind = classify(self, ev)
+    t = time.strftime("%H:%M:%S", time.localtime(ev["start"]))
+    if kind != ev["kind"] or direction:
+        if kind == "pet passage" and ev["dirs"]:
+            detail = "direction " + ", ".join(ev["dirs"])
+        elif kind == "pet passage":
+            detail = (f"direction unknown - session {ev['session']} not calibrated yet: "
+                      "press 'Last passage was in' or 'Last passage was out'")
+        else:
+            detail = f"message sizes {', '.join(map(str, ev['lengths']))}"
+        self.log(f"ACTIVITY {t} {kind} ({detail}; flap clock {flap_clock})")
+    ev["kind"] = kind
+    if kind == "pet passage":
+        self._last_passage = ev
     _schedule_write(self, ev)
-    ts = datetime.datetime.fromtimestamp(ev["start"]).astimezone().isoformat(timespec="seconds")
-    attrs = {
-        "kind": kind,
-        "message_sizes": ev["lengths"],
-        "message_counters": ev["seqs"],
-        "flap_clock": flap_clock,
-        "session": b[2:4].hex(),
-        # raw (still scrambled) messages, kept in HA history for later decoding work
-        "messages": ev["raw"],
-        "checkin": getattr(self, "_ci_raw", None),
-        "events_since_start": self._act_count,
-    }
-    self._mqtt_pub("activity/state", ts, retain=True)
-    self._mqtt_pub("activity/attrs", attrs, retain=True)
+    _publish_activity(self, ev)
+
+
+def _publish_cal_state(self) -> None:
+    cal = (self.state.get("dir_cal") or {})
+    self._mqtt_pub("direction_cal/state", ", ".join(sorted(cal)) or "none", retain=True)
 
 
 def _publish_activity_discovery(self) -> None:
-    if not getattr(self, "mqtt_client", None):
+    client = getattr(self, "mqtt_client", None)
+    if not client:
         return
     dp, p = self.mqtt_discovery_prefix, self.mqtt_prefix
-    cfg = {
-        "name": "Last flap activity",
-        "unique_id": "sureflap_catflap_last_activity",
-        "default_entity_id": "sensor.catflap_last_activity",
-        "device_class": "timestamp",
-        "state_topic": f"{p}/activity/state",
-        "json_attributes_topic": f"{p}/activity/attrs",
-        "icon": "mdi:cat",
-        "device": {"identifiers": ["sureflap_esp32_hub"]},
-        "availability_topic": f"{p}/status",
-        "payload_available": "online",
-        "payload_not_available": "offline",
-    }
-    self._mqtt_pub(f"{dp}/sensor/sureflap_last_activity/config", cfg, retain=True)
+    dev = {"identifiers": ["sureflap_esp32_hub"]}
+    avail = {"availability_topic": f"{p}/status", "payload_available": "online",
+             "payload_not_available": "offline"}
+    self._mqtt_pub(f"{dp}/sensor/sureflap_last_activity/config", {
+        "name": "Last flap activity", "unique_id": "sureflap_catflap_last_activity",
+        "default_entity_id": "sensor.catflap_last_activity", "device_class": "timestamp",
+        "state_topic": f"{p}/activity/state", "json_attributes_topic": f"{p}/activity/attrs",
+        "icon": "mdi:cat", "device": dev, **avail}, retain=True)
+    for d in ("in", "out"):
+        self._mqtt_pub(f"{dp}/button/sureflap_last_passage_{d}/config", {
+            "name": f"Last passage was {d}", "unique_id": f"sureflap_catflap_last_passage_{d}",
+            "default_entity_id": f"button.catflap_last_passage_{d}",
+            "command_topic": f"{p}/direction_cal/set", "payload_press": d,
+            "icon": "mdi:import" if d == "in" else "mdi:export",
+            "entity_category": "config", "device": dev, **avail}, retain=True)
+    topic = f"{p}/direction_cal/set"
+    if not getattr(self, "_cal_subscribed", False):
+        def on_cal(c, userdata, msg):
+            d = msg.payload.decode("utf-8", errors="replace").strip().lower()
+            if d in ("in", "out"):
+                try:
+                    calibrate(self, d)
+                except Exception as e:
+                    self.log(f"DIRECTION calibration error: {e}")
+        client.message_callback_add(topic, on_cal)
+        self._cal_subscribed = True
+    client.subscribe(topic, qos=1)
+    _publish_cal_state(self)
 
 
 def install(mod) -> None:

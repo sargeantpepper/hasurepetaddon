@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+- **Pet direction.** Passages are decoded as in/out and fed into the bridge's pet
+  inside/outside sensor, Last event sensor and `catflap_event`. Each new session (after a
+  power cut) needs one calibration: press **Last passage was in** or **Last passage was out**
+  after a passage you know the direction of.
+- A passage's follow-up message can arrive up to ~21 s later; events now group over 45 s.
+- events.csv fills the `direction` column automatically once decoded.
+
 ## 0.8.0
 - Every flap event is also appended to `share/sureflap/events.csv` (time, kind, flap
   clock, session, check-in and raw messages, plus an empty `direction` column to fill in).

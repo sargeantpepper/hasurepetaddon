@@ -73,6 +73,20 @@ flap clock and curfew state, plus buttons to flip a pet's location by hand.
 Lock changes stay blocked until the bridge has verified the flap's clock across an even and an
 odd hour, which can take up to about an hour after pairing. This is expected.
 
+## Pet direction (in/out)
+
+The add-on decodes whether each passage was **in** or **out** and updates the cat's
+inside/outside sensor. The flap scrambles its messages with a key that changes every
+**session**, and a new session only starts after a power cut to the flap or the ESP32. So
+after a new session the add-on needs telling once which way one passage went:
+
+1. Wait for a passage whose direction you know (camera, or you saw it).
+2. On the SureFlap Cat Flap device, press **Last passage was in** or **Last passage was out**.
+
+From then on every passage in that session is decoded automatically. The log shows
+`ACTIVITY … direction unknown - session xxxx not calibrated yet` when it needs this.
+Calibrations are saved, so restarting the add-on doesn't lose them.
+
 ## Day-to-day notes
 
 - **Last flap activity** shows when the flap last reported something. On the newer flap

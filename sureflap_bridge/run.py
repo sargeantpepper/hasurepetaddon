@@ -296,7 +296,8 @@ def main() -> None:
     os.chmod(CONFIG, 0o600)
     mq = cfg["mqtt"]
     log(f"MQTT: {mq['host']}:{mq['port']} user={'(set)' if mq['username'] else '(none)'}; "
-        f"pets: {cfg['pets'] or '(none configured)'}; firmware: {firmware_version()}")
+        f"pets: {cfg['pets'] or '(none configured)'}; firmware: {firmware_version()}; "
+        f"battery type: {opts.get('battery_type', 'alkaline (default, option not saved)')}")
 
     maybe_flash(opts)
     setup_scan(opts)

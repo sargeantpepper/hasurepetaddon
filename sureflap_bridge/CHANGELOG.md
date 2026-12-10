@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.5
+- The start-up log line now shows which battery type is in use.
+
 ## 0.11.4
 - Icon redrawn from a photo of Barry: black cap with a white blaze, amber eyes.
 

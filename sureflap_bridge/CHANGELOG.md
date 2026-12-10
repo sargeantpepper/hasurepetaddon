@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.3
+- Icon cat now looks like Barry: white with a black spot on his head.
+
 ## 0.11.2
 - Add-on icon and logo.
 

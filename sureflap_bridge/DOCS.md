@@ -108,8 +108,15 @@ doesn't lose them.
   appear within a minute of pairing. Some flaps never send the hourly report the upstream
   bridge relies on; this add-on reads the same values from the check-ins instead.
 
+- **Battery level** (%) follows the discharge curve of the cells set in **Battery type**
+  (alkaline or nimh). NiMH cells sit around 1.2 V for most of their life and then drop
+  quickly, so set nimh for Eneloops or the percentage will read too low.
+
 - **Batteries:** removing them resets the flap's clock and curfew. With **Keep flap clock
-  synced** and **Enforce curfew** on, the bridge puts both back automatically.
+  synced** and **Enforce curfew** on, the bridge tries to put both back automatically. On
+  flaps that send the newer, longer messages (38/57/69 bytes) the bridge can't learn the
+  key it needs to write settings yet, so set the clock by running the Sure hub for a few
+  minutes instead.
   Below about 4.9 V the lock motor can stall.
 - **Wrong inside/outside state:** some flaps miss exits. Keep **Toggle on entry** on and use
   the flip buttons to correct it.

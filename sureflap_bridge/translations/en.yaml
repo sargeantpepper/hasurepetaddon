@@ -15,6 +15,11 @@ configuration:
   curfew_unlock:
     name: Curfew unlock time
     description: Onboard curfew end (HH:MM).
+  battery_type:
+    name: Battery type
+    description: >-
+      The cells in the flap, so the Battery level percentage follows their discharge curve:
+      alkaline, or nimh for rechargeables such as Eneloop.
   enforce_curfew:
     name: Enforce curfew
     description: Re-program the onboard curfew automatically if the flap loses it (for example after a battery change).

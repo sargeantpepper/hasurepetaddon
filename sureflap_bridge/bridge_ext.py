@@ -30,6 +30,26 @@ DATA_RE = re.compile(r"\bHUB .* data (01[0-9a-f]{8,})\s*$")
 EVENT_GAP_S = 45  # data messages closer together than this belong to one event
 # (a passage's follow-up message has been seen up to 21 s after the movement record)
 EVENTS_CSV = os.environ.get("SUREFLAP_EVENTS_CSV", "/share/sureflap/events.csv")
+
+# Battery percentage from the pack voltage (4 x AA), per cell chemistry. Points are
+# (pack volts, %) under the flap's light load; linear between points.
+BATTERY_TYPE = os.environ.get("SUREFLAP_BATTERY_TYPE", "alkaline").lower()
+BATTERY_CURVES = {
+    # alkaline: falls steadily over its life (1.50 -> 1.10 V per cell)
+    "alkaline": [(4.40, 0), (4.60, 10), (4.88, 25), (5.20, 50), (5.60, 75), (6.00, 100)],
+    # NiMH (e.g. Eneloop): flat ~1.2 V plateau, then a sharp drop (1.35 -> 1.10 V per cell)
+    "nimh": [(4.40, 0), (4.48, 10), (4.72, 25), (4.84, 45), (4.96, 65), (5.12, 85), (5.40, 100)],
+}
+
+
+def battery_pct(volts: float) -> int:
+    pts = BATTERY_CURVES.get(BATTERY_TYPE, BATTERY_CURVES["alkaline"])
+    if volts <= pts[0][0]:
+        return 0
+    for (v0, p0), (v1, p1) in zip(pts, pts[1:]):
+        if volts <= v1:
+            return round(p0 + (p1 - p0) * (volts - v0) / (v1 - v0))
+    return 100
 CSV_HEADER = ["time", "kind", "flap_clock", "session", "message_sizes", "message_counters",
               "checkin", "messages", "direction"]
 _csv_lock = threading.Lock()
@@ -69,7 +89,7 @@ def _on_checkin(self, b: bytes) -> None:
 
     t = time.strftime("%H:%M:%S")
     volts = round(2.1075 + adc * 0.0225, 2)
-    pct = max(0, min(100, round((volts - 4.4) / 1.6 * 100)))
+    pct = battery_pct(volts)
     prev = self.state.get("battery") or {}
     prev_adc = prev.get("adc")
     self.state["battery"] = {"volts": volts, "pct": pct, "adc": adc, "clock": clock, "time": t,
@@ -338,6 +358,12 @@ def _publish_activity_discovery(self) -> None:
         "default_entity_id": "sensor.catflap_last_activity", "device_class": "timestamp",
         "state_topic": f"{p}/activity/state", "json_attributes_topic": f"{p}/activity/attrs",
         "icon": "mdi:cat", "device": dev, **avail}, retain=True)
+    self._mqtt_pub(f"{dp}/sensor/sureflap_battery_level/config", {
+        "name": "Battery level", "unique_id": "sureflap_catflap_battery_level",
+        "default_entity_id": "sensor.catflap_battery_level", "device_class": "battery",
+        "unit_of_measurement": "%", "state_class": "measurement",
+        "state_topic": f"{p}/battery/attrs", "value_template": "{{ value_json.battery_pct }}",
+        "device": dev, **avail}, retain=True)
     for d in ("in", "out"):
         self._mqtt_pub(f"{dp}/button/sureflap_last_passage_{d}/config", {
             "name": f"Last passage was {d}", "unique_id": f"sureflap_catflap_last_passage_{d}",
@@ -384,6 +410,16 @@ def install(mod) -> None:
             self.log(f"EXTENSION error: {e}")
 
     cls.handle_stat_line = handle_stat_line
+
+    orig_batt = cls.push_battery_sensor
+
+    def push_battery_sensor(self) -> None:
+        batt = self.state.get("battery")
+        if batt and isinstance(batt.get("volts"), (int, float)):
+            batt["pct"] = battery_pct(batt["volts"])
+        orig_batt(self)
+
+    cls.push_battery_sensor = push_battery_sensor
 
     orig_disc = cls._publish_mqtt_discovery
 

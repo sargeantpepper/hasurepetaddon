@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+- New **Battery level** sensor (%, battery device class), so the flap shows up in battery
+  cards and low-battery automations.
+- New `battery_type` option (alkaline / nimh). The percentage now follows the chosen
+  cells' discharge curve instead of a straight 4.4-6.0 V line; NiMH cells no longer read
+  about half-empty when full. The `battery_pct` attribute uses the same curve.
+
 ## 0.10.0
 - **Automatic direction calibration.** The first passage of a new session (e.g. after a
   battery change) is calibrated from where the cat was last seen: it must be going the

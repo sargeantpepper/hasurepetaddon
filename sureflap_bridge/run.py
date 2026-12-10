@@ -304,6 +304,7 @@ def main() -> None:
     delay = 5
     while True:
         started = time.time()
+        os.environ["SUREFLAP_BATTERY_TYPE"] = str(opts.get("battery_type", "alkaline"))
         rc = subprocess.call([sys.executable, "-u", BRIDGE, "-c", CONFIG])
         if time.time() - started > 300:
             delay = 5

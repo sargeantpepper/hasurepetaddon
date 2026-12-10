@@ -31,7 +31,7 @@ EVENT_GAP_S = 45  # data messages closer together than this belong to one event
 # (a passage's follow-up message has been seen up to 21 s after the movement record)
 EVENTS_CSV = os.environ.get("SUREFLAP_EVENTS_CSV", "/share/sureflap/events.csv")
 
-# Battery percentage from the pack voltage (4 x AA), per cell chemistry. Points are
+# Battery percentage from the pack voltage, per cell chemistry and count. Points are
 # (pack volts, %) under the flap's light load; linear between points.
 BATTERY_TYPE = os.environ.get("SUREFLAP_BATTERY_TYPE", "alkaline").lower()
 BATTERY_CURVES = {
@@ -39,6 +39,9 @@ BATTERY_CURVES = {
     "alkaline": [(4.40, 0), (4.60, 10), (4.88, 25), (5.20, 50), (5.60, 75), (6.00, 100)],
     # NiMH (e.g. Eneloop): flat ~1.2 V plateau, then a sharp drop (1.35 -> 1.10 V per cell)
     "nimh": [(4.40, 0), (4.48, 10), (4.72, 25), (4.84, 45), (4.96, 65), (5.12, 85), (5.40, 100)],
+    # 5 x NiMH in series: same per-cell curve x5. 0% = 1.10 V/cell, below which NiMH cells
+    # get over-discharged (the flap itself would keep running lower).
+    "nimh_5": [(5.50, 0), (5.60, 10), (5.90, 25), (6.05, 45), (6.20, 65), (6.40, 85), (6.75, 100)],
 }
 
 

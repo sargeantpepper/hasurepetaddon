@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.1
+- New battery type `nimh_5` for 5 NiMH cells in series (0% at 5.5 V, 100% at 6.75 V).
+
 ## 0.11.0
 - New **Battery level** sensor (%, battery device class), so the flap shows up in battery
   cards and low-battery automations.

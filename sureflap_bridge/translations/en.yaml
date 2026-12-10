@@ -18,8 +18,9 @@ configuration:
   battery_type:
     name: Battery type
     description: >-
-      The cells in the flap, so the Battery level percentage follows their discharge curve:
-      alkaline, or nimh for rechargeables such as Eneloop.
+      The cells powering the flap, so the Battery level percentage follows their discharge
+      curve: alkaline (4 cells), nimh (4 rechargeables such as Eneloop) or nimh_5 (5 NiMH
+      cells in series).
   enforce_curfew:
     name: Enforce curfew
     description: Re-program the onboard curfew automatically if the flap loses it (for example after a battery change).

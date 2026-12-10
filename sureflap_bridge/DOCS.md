@@ -109,8 +109,10 @@ doesn't lose them.
   bridge relies on; this add-on reads the same values from the check-ins instead.
 
 - **Battery level** (%) follows the discharge curve of the cells set in **Battery type**
-  (alkaline or nimh). NiMH cells sit around 1.2 V for most of their life and then drop
-  quickly, so set nimh for Eneloops or the percentage will read too low.
+  (alkaline, nimh for 4 NiMH cells, or nimh_5 for 5 NiMH cells in series). NiMH cells sit
+  around 1.2 V for most of their life and then drop quickly, so pick the matching type or
+  the percentage will be wrong. For NiMH, 0% means 1.1 V per cell: recharge then, as
+  running them lower shortens their life.
 
 - **Batteries:** removing them resets the flap's clock and curfew. With **Keep flap clock
   synced** and **Enforce curfew** on, the bridge tries to put both back automatically. On

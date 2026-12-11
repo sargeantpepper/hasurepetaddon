@@ -21,6 +21,12 @@ configuration:
       The cells powering the flap, so the Battery level percentage follows their discharge
       curve: alkaline (4 cells), nimh (4 rechargeables such as Eneloop) or nimh_5 (5 NiMH
       cells in series).
+  web_server:
+    name: Web page
+    description: >-
+      The add-on's web page on port 8000 (browser flasher download, ESP32 wireless
+      firmware updates, status). Turn off if you don't need it; the bridge and Home
+      Assistant sensors work without it.
   enforce_curfew:
     name: Enforce curfew
     description: Re-program the onboard curfew automatically if the flap loses it (for example after a battery change).

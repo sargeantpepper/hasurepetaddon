@@ -44,7 +44,8 @@ Start the add-on and check the **Log** tab for `MQTT connected`.
 
 **Option B: from a computer**
 
-1. Open the add-on's web page (**Open Web UI**, port 8000) and download
+1. Open the add-on's web page (**Open Web UI**, port 8000; the **Web page** option must
+   be on) and download
    `/firmware/sureflap_hub_merged.bin`.
 2. Flash it at offset `0x0` with `esptool.py --chip esp32c5 write_flash 0x0 sureflap_hub_merged.bin`
    or with Espressif's browser tool at <https://espressif.github.io/esptool-js/>.

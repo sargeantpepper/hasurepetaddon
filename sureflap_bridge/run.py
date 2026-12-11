@@ -109,7 +109,7 @@ def build_config(opts: dict) -> dict:
         "keep_clock_synced": bool(opts.get("keep_clock_synced", True)),
         "clock_tolerance_min": 5,
         "daily_clock_sync": "03:30",
-        "ota_enabled": True,
+        "ota_enabled": bool(opts.get("web_server", True)),
         "ota_port": WEB_PORT,
         "ota_dir": "/data/ota",
         "firmware_dir": "/app/firmware",
@@ -315,7 +315,8 @@ def main() -> None:
     mq = cfg["mqtt"]
     log(f"MQTT: {mq['host']}:{mq['port']} user={'(set)' if mq['username'] else '(none)'}; "
         f"pets: {cfg['pets'] or '(none configured)'}; firmware: {firmware_version()}; "
-        f"battery type: {opts.get('battery_type', 'alkaline (default, option not saved)')}")
+        f"battery type: {opts.get('battery_type', 'alkaline (default, option not saved)')}; "
+        f"web page: {'on, port ' + str(WEB_PORT) if opts.get('web_server', True) else 'off'}")
 
     maybe_flash(opts)
     setup_scan(opts)

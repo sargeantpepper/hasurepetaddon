@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0
+- New **Web page** option (`web_server`, on by default) to turn off the web page on port
+  8000. With it off, the ESP32 also can't fetch firmware updates from the add-on.
+- Removed the Supervisor watchdog on port 8000 (it would restart the add-on whenever the
+  web page is off). The add-on still restarts the bridge itself if it stops.
+
 ## 0.12.2
 - Follows the ESP32-C5 to a new IP address automatically (the upstream bridge kept the
   first address it ever saw). Setting the `esp32_ip` option still pins it.

@@ -1,5 +1,5 @@
 name: SureFlap Local Bridge
-version: "0.12.2"
+version: "0.13.0"
 slug: sureflap_bridge
 description: >-
   Local, cloud-free control of a SureFlap Microchip Cat Flap Connect via an
@@ -22,8 +22,9 @@ uart: true
 # /share/sureflap holds radio captures when the capture option is on.
 map:
   - share:rw
+# The web page (flasher, ESP32 firmware updates, status) can be turned off with the
+# web_server option, so there's no Supervisor watchdog on its port.
 webui: "http://[HOST]:[PORT:8000]/"
-watchdog: "tcp://[HOST]:[PORT:8000]"
 options:
   pets:
     - slot: 1
@@ -34,6 +35,7 @@ options:
   enforce_curfew: false
   keep_clock_synced: true
   battery_type: alkaline
+  web_server: true
   flash_esp32: false
   capture: false
   scan: false
@@ -48,6 +50,7 @@ schema:
   enforce_curfew: bool
   keep_clock_synced: bool
   battery_type: list(alkaline|nimh|nimh_5)
+  web_server: bool
   esp32_ip: str?
   bridge_ip: str?
   timezone: str?

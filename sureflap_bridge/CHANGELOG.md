@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0
+- **Direction no longer needs calibrating.** Comparing a passage's movement record with its
+  follow-up record cancels the session key, so in/out is decoded in every session,
+  including straight after a power cut or battery change. Checked against every passage
+  in sessions 8768 and c08c.
+- Fixes a bug in 0.10.0/0.11.x: a new session could be calibrated from the follow-up
+  record, after which every passage decoded as the same direction.
+- The buttons now correct the last passage (and flip the rule if a decoded passage was
+  wrong). Corrected passages are marked "(corrected)" in events.csv.
+- Location-based auto-calibration removed (no longer needed).
+
 ## 0.11.5
 - The start-up log line now shows which battery type is in use.
 

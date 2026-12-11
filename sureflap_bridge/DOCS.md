@@ -75,27 +75,21 @@ odd hour, which can take up to about an hour after pairing. This is expected.
 
 ## Pet direction (in/out)
 
-The add-on decodes whether each passage was **in** or **out** and updates the cat's
-inside/outside sensor. The flap scrambles its messages with a key that changes every
-**session**, and a new session only starts after a power cut to the flap or the ESP32
-(for example a battery change).
+Each passage produces two scrambled records: a "movement" record and a "follow-up". The
+scrambling key changes whenever the flap or the ESP32 loses power (a new **session**), but
+both records in a session use the same key, so comparing them cancels it out and reveals
+the direction. This works in every session with **no calibration**: a passage is decoded
+as soon as the session's follow-up record has been seen once, which is normally in the
+same passage.
 
-The first passage of a new session is calibrated **automatically**: with one cat, the
-add-on knows where it was last seen, so that passage must go the other way. The log shows
-`DIRECTION: new session xxxx auto-calibrated …`. If the new session turns out to use the
-same scrambling as an earlier one, its old calibration is reused instead.
+The log shows `ACTIVITY … pet passage (direction in; …)`. Right after a power cut the
+first passage may show `direction not decoded yet - new session …`; the next one will be
+decoded.
 
-If the guess is wrong (for example the cat went through while the flap had no power), or
-the cat's location was never known, correct it once:
-
-1. Wait for a passage whose direction you know (camera, or you saw it), or use the one
-   that was guessed wrong.
-2. On the SureFlap Cat Flap device, press **Last passage was in** or **Last passage was out**.
-
-That fixes the passage, the cat's inside/outside state and every later passage in the
-session. The log shows `ACTIVITY … direction unknown - session xxxx not calibrated yet`
-when a calibration is still needed. Calibrations are saved, so restarting the add-on
-doesn't lose them.
+If a passage is ever decoded the wrong way round, press **Last passage was in** or **Last
+passage was out** on the SureFlap Cat Flap device. That corrects the passage and the cat's
+inside/outside state, and flips the in/out rule for all later passages. For a passage that
+wasn't decoded, the button just sets its direction.
 
 ## Day-to-day notes
 

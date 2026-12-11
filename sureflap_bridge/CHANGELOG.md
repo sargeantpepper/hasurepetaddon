@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+- Follows the ESP32-C5 to a new IP address automatically (the upstream bridge kept the
+  first address it ever saw). Setting the `esp32_ip` option still pins it.
+
 ## 0.12.1
 - Waits up to 2 minutes for the MQTT login from the Supervisor instead of connecting with
   none (Mosquitto: "received null username or password"), and says what to do if it never

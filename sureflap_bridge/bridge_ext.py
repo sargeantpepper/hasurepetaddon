@@ -431,6 +431,27 @@ def install(mod) -> None:
 
     cls.push_battery_sensor = push_battery_sensor
 
+    orig_note_ip = cls.note_esp_ip
+
+    def note_esp_ip(self, src_ip: str) -> None:
+        # Upstream keeps the first IP it ever saw. Follow the ESP32 if its address changes,
+        # unless the esp32_ip option pins it.
+        if (src_ip and self.esp_ip and src_ip != self.esp_ip
+                and not getattr(self, "_esp_ip_pinned", False)):
+            self.log(f"ESP32-C5 IP changed: {self.esp_ip} -> {src_ip}")
+            self.esp_ip = ""
+        orig_note_ip(self, src_ip)
+
+    cls.note_esp_ip = note_esp_ip
+
+    orig_init = cls.__init__
+
+    def __init__(self, cfg, *a, **k):
+        orig_init(self, cfg, *a, **k)
+        self._esp_ip_pinned = bool(cfg.get("esp32_ip"))
+
+    cls.__init__ = __init__
+
     orig_disc = cls._publish_mqtt_discovery
 
     def _publish_mqtt_discovery(self) -> None:

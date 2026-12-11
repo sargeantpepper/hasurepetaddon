@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.1
+- Waits up to 2 minutes for the MQTT login from the Supervisor instead of connecting with
+  none (Mosquitto: "received null username or password"), and says what to do if it never
+  arrives.
+
 ## 0.12.0
 - **Direction no longer needs calibrating.** Comparing a passage's movement record with its
   follow-up record cancels the session key, so in/out is decoded in every session,

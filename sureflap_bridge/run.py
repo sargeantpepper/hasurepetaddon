@@ -53,8 +53,26 @@ def resolvable(host: str) -> bool:
         return False
 
 
+def supervisor_mqtt_with_retry(opts: dict) -> dict:
+    """The Supervisor can briefly return no MQTT login (e.g. while Mosquitto restarts).
+    Without one the broker refuses us ("null username"), so wait for it."""
+    if opts.get("mqtt_username"):
+        return supervisor_mqtt()
+    for attempt in range(12):
+        svc = supervisor_mqtt()
+        if svc.get("username"):
+            return svc
+        log(f"No MQTT login from the Supervisor yet (attempt {attempt + 1}/12); "
+            "is the Mosquitto broker add-on running? Retrying in 10 s")
+        time.sleep(10)
+    log("ERROR: still no MQTT login from the Supervisor. Restart the Mosquitto broker add-on "
+        "and then this add-on, or set mqtt_username / mqtt_password (a Home Assistant user) "
+        "in this add-on's options.")
+    return svc
+
+
 def build_config(opts: dict) -> dict:
-    svc = supervisor_mqtt()
+    svc = supervisor_mqtt_with_retry(opts)
     host = opts.get("mqtt_host") or svc.get("host") or "127.0.0.1"
     # This add-on runs on the host network, where Supervisor's internal names
     # (e.g. core-mosquitto) may not resolve. Mosquitto also listens on the
